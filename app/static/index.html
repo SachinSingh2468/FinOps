@@ -1,0 +1,498 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Centralized FinOps</title>
+<style>
+:root {
+  font-family: system-ui, sans-serif;
+  color: #e5e7eb;
+  background: #0b1120;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+header {
+  padding: 20px 4%;
+  background: #111c2f;
+  border-bottom: 1px solid #26364d;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 17px; margin: 0 0 16px; }
+main { max-width: 1400px; margin: auto; padding: 24px 4%; }
+.muted { color: #94a3b8; font-size: 13px; }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 18px;
+}
+.card {
+  background: #111c2f;
+  border: 1px solid #26364d;
+  border-radius: 12px;
+  padding: 18px;
+  margin-bottom: 16px;
+  min-width: 0;
+}
+.metric { font-size: 28px; font-weight: 750; margin: 8px 0; }
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+button, input, select, textarea {
+  font: inherit;
+  color: #e5e7eb;
+  background: #17243a;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 9px 12px;
+}
+button { cursor: pointer; }
+button:disabled { opacity: .4; cursor: not-allowed; }
+button.primary { background: #2563eb; border-color: #2563eb; }
+button.danger { background: #7f1d1d; border-color: #991b1b; }
+input { max-width: 100%; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td {
+  text-align: left;
+  padding: 12px 9px;
+  border-bottom: 1px solid #26364d;
+  white-space: nowrap;
+}
+th { color: #94a3b8; }
+.pill {
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: #26364d;
+}
+.running { color: #86efac; }
+.stopped { color: #fcd34d; }
+.error { color: #fca5a5; }
+.notice {
+  padding: 12px;
+  background: #17243a;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.split {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 14px;
+}
+.service {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid #26364d;
+  font-size: 13px;
+}
+.bar {
+  height: 6px;
+  background: #26364d;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.bar span {
+  display: block;
+  height: 100%;
+  background: #60a5fa;
+}
+dialog {
+  width: min(500px, calc(100% - 24px));
+  color: #e5e7eb;
+  background: #111c2f;
+  border: 1px solid #475569;
+  border-radius: 12px;
+  padding: 22px;
+}
+dialog::backdrop { background: #020617bb; }
+form { display: grid; gap: 12px; }
+label { display: grid; gap: 6px; font-size: 13px; }
+textarea { min-height: 80px; }
+footer { color: #64748b; font-size: 12px; padding: 10px 0; }
+@media(max-width: 850px) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .split { grid-template-columns: 1fr; }
+}
+@media(max-width: 480px) {
+  .grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>◈ FinOps Control Center</h1>
+    <div class="muted">AWS infrastructure and cost visibility</div>
+  </div>
+  <button onclick="refreshAll()">Refresh</button>
+</header>
+
+<main>
+  <div id="notice" class="notice">
+    Connecting to AWS...
+  </div>
+
+  <section class="grid">
+    <div class="card">
+      <div class="muted">EC2 instances</div>
+      <div class="metric" id="total">—</div>
+      <div class="muted" id="region">Loading region</div>
+    </div>
+    <div class="card">
+      <div class="muted">Running</div>
+      <div class="metric" id="running">—</div>
+      <div class="muted">Instances currently running</div>
+    </div>
+    <div class="card">
+      <div class="muted">Stopped</div>
+      <div class="metric" id="stopped">—</div>
+      <div class="muted">Storage can still incur charges</div>
+    </div>
+    <div class="card">
+      <div class="muted">Last 30 days</div>
+      <div class="metric" id="cost">—</div>
+      <div class="muted" id="costPeriod">Loading cost data</div>
+    </div>
+  </section>
+
+  <section class="split">
+    <div class="card">
+      <h2>Daily cost · USD</h2>
+      <div id="daily" class="muted">Loading...</div>
+    </div>
+    <div class="card">
+      <h2>Top AWS services</h2>
+      <div id="services" class="muted">Loading...</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <h2>EC2 resource inventory</h2>
+      <input id="search" placeholder="Search instances..."
+             oninput="renderResources()">
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Instance</th>
+            <th>State</th>
+            <th>Type</th>
+            <th>Availability Zone</th>
+            <th>Environment</th>
+            <th>Managed</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="resources">
+          <tr><td colspan="7">Loading resources...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="muted" id="updated"></div>
+  </section>
+
+  <footer>
+    FinOps MVP · AWS first · Cost data is delayed by AWS.
+  </footer>
+</main>
+
+<dialog id="actionDialog">
+  <form id="actionForm">
+    <h2 id="actionTitle">Resource action</h2>
+    <div id="actionNotice" class="notice"></div>
+
+    <label>
+      Confirm instance ID
+      <input id="confirmId" required autocomplete="off">
+    </label>
+
+    <label>
+      Reason
+      <textarea id="reason" minlength="5" maxlength="300"
+                required placeholder="Reason for this change"></textarea>
+    </label>
+
+    <div class="row">
+      <button type="button"
+              onclick="document.getElementById('actionDialog').close()">
+        Cancel
+      </button>
+      <button class="primary" type="submit">Submit action</button>
+    </div>
+
+    <div id="actionResult" class="muted"></div>
+  </form>
+</dialog>
+
+<script>
+let instances = [];
+let writeEnabled = false;
+let selectedAction = null;
+
+const money = n => new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 2
+}).format(n || 0);
+
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;",
+    '"': "&quot;", "'": "&#39;"
+  })[c]);
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {})
+    }
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.detail || `HTTP ${response.status}`);
+  }
+
+  return data;
+}
+
+async function refreshAll() {
+  await Promise.allSettled([
+    loadHealth(), loadResources(), loadCosts()
+  ]);
+}
+
+async function loadHealth() {
+  try {
+    const data = await api("/api/health");
+    writeEnabled = data.write_enabled;
+
+    document.getElementById("region").textContent =
+      "Region: " + data.region;
+
+    document.getElementById("notice").innerHTML =
+      `AWS connected. Write actions are
+      <b>${writeEnabled ? "enabled" : "disabled"}</b>.
+      Only instances tagged
+      <b>FinOpsManaged=true</b> are eligible.`;
+  } catch (error) {
+    document.getElementById("notice").textContent = error.message;
+  }
+}
+
+async function loadResources() {
+  const body = document.getElementById("resources");
+
+  try {
+    const data = await api("/api/resources");
+    instances = data.items;
+
+    document.getElementById("total").textContent = data.count;
+    document.getElementById("running").textContent =
+      instances.filter(x => x.state === "running").length;
+    document.getElementById("stopped").textContent =
+      instances.filter(x => x.state === "stopped").length;
+
+    document.getElementById("updated").textContent =
+      "Last refreshed: " + new Date(data.fetched_at).toLocaleString();
+
+    renderResources();
+  } catch (error) {
+    body.innerHTML = `<tr><td colspan="7" class="error">
+      ${escapeHTML(error.message)}</td></tr>`;
+  }
+}
+
+function renderResources() {
+  const query = document.getElementById("search").value.toLowerCase();
+
+  const filtered = instances.filter(x =>
+    [x.id, x.name, x.state, x.type, x.environment]
+      .join(" ").toLowerCase().includes(query)
+  );
+
+  document.getElementById("resources").innerHTML =
+    filtered.map(x => {
+      const actions = [];
+
+      if (x.state === "running") actions.push("stop", "reboot");
+      if (x.state === "stopped") actions.push("start");
+      actions.push("terminate");
+
+      const buttons = actions.map(action => {
+        const disabled = !writeEnabled || !x.managed;
+        const danger = action === "terminate" ? "danger" : "";
+
+        return `<button class="${danger}"
+          ${disabled ? "disabled" : ""}
+          onclick="openAction('${escapeHTML(x.id)}','${action}')">
+          ${action}
+        </button>`;
+      }).join(" ");
+
+      return `<tr>
+        <td><b>${escapeHTML(x.name || "Unnamed")}</b>
+          <div class="muted">${escapeHTML(x.id)}</div>
+        </td>
+        <td><span class="pill ${escapeHTML(x.state)}">
+          ${escapeHTML(x.state)}</span></td>
+        <td>${escapeHTML(x.type)}</td>
+        <td>${escapeHTML(x.az)}</td>
+        <td>${escapeHTML(x.environment)}</td>
+        <td>${x.managed ? "Yes" : "No"}</td>
+        <td>${buttons}</td>
+      </tr>`;
+    }).join("") ||
+    '<tr><td colspan="7">No matching resources.</td></tr>';
+}
+
+async function loadCosts() {
+  try {
+    const [historyResponse, servicesResponse, summaryResponse] =
+      await Promise.all([
+        api("/api/cost/history?days=30"),
+        api("/api/cost/services?days=30"),
+        api("/api/cost/summary")
+      ]);
+
+    const daily = historyResponse.data || [];
+    const services = servicesResponse.data || [];
+    const summaries = summaryResponse.data || [];
+
+    // Select USD summary when available; do not mix currencies.
+    const summary =
+      summaries.find(item => item.currency === "USD") ||
+      summaries[0];
+
+    if (!summary || summary.record_count === 0) {
+      document.getElementById("cost").textContent = "$0.00";
+      document.getElementById("costPeriod").textContent =
+        "No cost records in PostgreSQL";
+    } else {
+      document.getElementById("cost").textContent =
+        money(summary.total_cost);
+
+      document.getElementById("costPeriod").textContent =
+        `${summary.first_date} to ${summary.last_date} (${summary.currency})`;
+    }
+
+    // Daily cost history — preserve the original CSS.
+    const max = Math.max(1, ...daily.map(day => day.total_cost));
+
+    document.getElementById("daily").innerHTML =
+      daily.map(day => `
+        <div style="margin:10px 0">
+          <div class="row">
+            <span class="muted">${escapeHTML(day.date)}</span>
+            <b>${money(day.total_cost)}</b>
+          </div>
+          <div class="bar">
+            <span style="width:${Math.max(
+              1,
+              day.total_cost / max * 100
+            )}%"></span>
+          </div>
+        </div>
+      `).join("") || "No daily cost data returned.";
+
+    // Service-wise cost breakdown.
+    document.getElementById("services").innerHTML =
+      services.map(service => `
+        <div class="service">
+          <span>${escapeHTML(service.service)}</span>
+          <b>${money(service.total_cost)}</b>
+        </div>
+      `).join("") || "No service breakdown returned.";
+
+  } catch (error) {
+    document.getElementById("cost").textContent = "Unavailable";
+    document.getElementById("costPeriod").textContent = error.message;
+    document.getElementById("daily").textContent = error.message;
+    document.getElementById("services").textContent =
+      "Unable to load PostgreSQL cost data. Check application logs.";
+    console.error("Cost dashboard error:", error);
+  }
+}
+
+function openAction(instanceId, action) {
+  selectedAction = { instanceId, action };
+
+  document.getElementById("actionTitle").textContent =
+    `${action.toUpperCase()} ${instanceId}`;
+
+  document.getElementById("actionNotice").textContent =
+    action === "terminate"
+      ? "Termination is destructive and cannot be undone."
+      : "Verify the resource and reason before submitting.";
+
+  document.getElementById("confirmId").value = "";
+  document.getElementById("reason").value = "";
+  document.getElementById("actionResult").textContent = "";
+
+  document.getElementById("actionDialog").showModal();
+}
+
+document.getElementById("actionForm").addEventListener(
+  "submit", async event => {
+    event.preventDefault();
+
+    if (!selectedAction) return;
+
+    const result = document.getElementById("actionResult");
+    result.textContent = "Submitting...";
+
+    try {
+      const data = await api("/api/actions", {
+        method: "POST",
+        headers: {
+          "X-FinOps-CSRF": "confirm-finops-action"
+        },
+        body: JSON.stringify({
+          action: selectedAction.action,
+          instance_id: selectedAction.instanceId,
+          confirm_instance_id:
+            document.getElementById("confirmId").value.trim(),
+          reason: document.getElementById("reason").value.trim()
+        })
+      });
+
+      result.textContent =
+        `AWS accepted ${data.action} for ${data.instance_id}.`;
+
+      setTimeout(() => {
+        document.getElementById("actionDialog").close();
+        refreshAll();
+      }, 1500);
+
+    } catch (error) {
+      result.textContent = error.message;
+    }
+  }
+);
+
+refreshAll();
+setInterval(refreshAll, 60000);
+</script>
+</body>
+</html>
+
